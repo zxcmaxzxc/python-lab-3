@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Генератор фактов (Вариант 11)</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 1280px;
+      margin: 32px auto;
+      padding: 0 24px;
+      line-height: 1.5;
+      color: #222;
+    }
+    .grid {
+      display: flex;
+      gap: 24px;
+      align-items: stretch;
+      flex-wrap: wrap;
+    }
+    .left-col {
+      flex: 1;
+      min-width: 360px;
+    }
+    .right-col {
+      flex: 1.45;
+      min-width: 440px;
+      display: flex;
+    }
+    .right-col .box {
+      width: 100%;
+      margin-bottom: 0;
+      display: flex;
+      flex-direction: column;
+      min-height: 560px;
+    }
+    .card, .box {
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      padding: 18px;
+      margin-bottom: 20px;
+      background: #fafafa;
+      box-sizing: border-box;
+    }
+    .category {
+      font-size: 13px;
+      font-weight: bold;
+      color: #444;
+      margin-bottom: 6px;
+    }
+    .fact-text {
+      font-size: 18px;
+      margin-bottom: 14px;
+    }
+    .add-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+    input[type="text"] {
+      padding: 8px 10px;
+      font-size: 14px;
+      border: 1px solid #bbb;
+      border-radius: 4px;
+    }
+    #input-category {
+      width: 150px;
+    }
+    #input-text {
+      flex: 1;
+      min-width: 180px;
+    }
+    button {
+      padding: 8px 14px;
+      font-size: 14px;
+      cursor: pointer;
+      border: 1px solid #999;
+      border-radius: 4px;
+      background: #fff;
+    }
+    button:hover {
+      background: #efefef;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+    }
+    th, td {
+      border: 1px solid #ddd;
+      padding: 8px 10px;
+      text-align: left;
+    }
+    th {
+      background: #f0f0f0;
+    }
+    .status-msg {
+      margin-top: 8px;
+      font-size: 13px;
+    }
+    canvas {
+      width: 100%;
+      flex: 1;
+      min-height: 470px;
+      background: #fff;
+      border: 1px solid #e0e0e0;
+      border-radius: 4px;
+      display: block;
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Генератор фактов (Вариант 11)</h1>
+
+  <div class="grid">
+    <div class="left-col">
+      <div class="card">
+        <div class="category" id="current-category">{{ category }}</div>
+        <div class="fact-text" id="current-text">{{ text }}</div>
+        <button type="button" onclick="generateFact()">Сгенерировать случайный факт</button>
+      </div>
+
+      <div class="box">
+        <label for="input-category"><strong>Добавить свой факт:</strong></label>
+        <div class="add-row">
+          <input
+            id="input-category"
+            type="text"
+            list="category-list"
+            value="{{ categories[0] }}"
+            placeholder="Категория"
+          />
+          <datalist id="category-list">
+            {% for cat in categories %}
+              <option value="{{ cat }}"></option>
+            {% endfor %}
+          </datalist>
+
+          <input id="input-text" type="text" placeholder="Текст факта..." />
+          <button type="button" onclick="addCustomFact()">Добавить</button>
+        </div>
+        <div class="status-msg" id="status-msg"></div>
+      </div>
+
+      <div class="box">
+        <strong>Сгенерированные факты:</strong>
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 150px;">Категория</th>
+              <th>Факт</th>
+            </tr>
+          </thead>
+          <tbody id="history-body">
+            <tr>
+              <td>{{ category }}</td>
+              <td>{{ text }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="right-col">
+      <div class="box">
+        <strong>График активности (вызовы по категориям):</strong>
+        <canvas id="stats-chart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function appendHistoryRow(category, text) {
+      const tbody = document.getElementById("history-body");
+      const tr = document.createElement("tr");
+
+      const tdCat = document.createElement("td");
+      tdCat.textContent = category;
+
+      const tdText = document.createElement("td");
+      tdText.textContent = text;
+
+      tr.appendChild(tdCat);
+      tr.appendChild(tdText);
+      tbody.appendChild(tr);
+    }
+
+    function fitLabel(ctx, text, maxWidth) {
+      if (ctx.measureText(text).width <= maxWidth) return text;
+      let trimmed = text;
+      while (trimmed.length > 1 && ctx.measureText(trimmed + "…").width > maxWidth) {
+        trimmed = trimmed.slice(0, -1);
+      }
+      return trimmed + "…";
+    }
+
+    function drawChart(stats) {
+      const canvas = document.getElementById("stats-chart");
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = Math.max(1, Math.round(rect.width * dpr));
+      canvas.height = Math.max(1, Math.round(rect.height * dpr));
+
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, rect.width, rect.height);
+
+      if (!stats || stats.length === 0) {
+        ctx.fillStyle = "#666";
+        ctx.font = "14px Arial";
+        ctx.fillText("Нет данных для графика", 20, 36);
+        return;
+      }
+
+      const padLeft = 44;
+      const padRight = 20;
+      const padTop = 32;
+      const padBottom = 48;
+      const plotW = Math.max(50, rect.width - padLeft - padRight);
+      const plotH = Math.max(50, rect.height - padTop - padBottom);
+      const maxVal = Math.max(...stats.map((s) => s.count), 1);
+
+      // Оси
+      ctx.strokeStyle = "#888";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padLeft, padTop);
+      ctx.lineTo(padLeft, padTop + plotH);
+      ctx.lineTo(padLeft + plotW, padTop + plotH);
+      ctx.stroke();
+
+      // Подписи по оси Y
+      ctx.fillStyle = "#555";
+      ctx.font = "12px Arial";
+      ctx.textAlign = "right";
+      ctx.fillText(String(maxVal), padLeft - 8, padTop + 10);
+      ctx.fillText(String(Math.round(maxVal / 2)), padLeft - 8, padTop + plotH / 2 + 4);
+      ctx.fillText("0", padLeft - 8, padTop + plotH);
+
+      const slotW = plotW / stats.length;
+      const barW = Math.min(54, slotW * 0.55);
+
+      stats.forEach((item, idx) => {
+        const barH = (item.count / maxVal) * (plotH - 14);
+        const x = padLeft + idx * slotW + (slotW - barW) / 2;
+        const y = padTop + plotH - barH;
+
+        ctx.fillStyle = "#2563eb";
+        ctx.fillRect(x, y, barW, barH);
+
+        // Значение над столбцом
+        ctx.fillStyle = "#222";
+        ctx.font = "bold 12px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText(String(item.count), x + barW / 2, y - 6);
+
+        // Название категории под осью X
+        ctx.fillStyle = "#333";
+        ctx.font = "12px Arial";
+        const label = fitLabel(ctx, item.category, slotW - 8);
+        ctx.fillText(label, x + barW / 2, padTop + plotH + 18);
+      });
+    }
+
+    async function loadStats() {
+      try {
+        const res = await fetch("/api/stats");
+        if (!res.ok) return;
+        const stats = await res.json();
+        drawChart(stats);
+      } catch (err) {
+        // Игнорируем временную сетевую ошибку при обновлении графика
+      }
+    }
+
+    async function generateFact() {
+      const statusEl = document.getElementById("status-msg");
+      statusEl.textContent = "";
+      try {
+        const res = await fetch("/api/fact");
+        const data = await res.json();
+        if (!res.ok) {
+          statusEl.style.color = "crimson";
+          statusEl.textContent = data.detail || "Ошибка генерации факта";
+          return;
+        }
+        document.getElementById("current-category").textContent = data.category;
+        document.getElementById("current-text").textContent = data.text;
+        appendHistoryRow(data.category, data.text);
+        await loadStats();
+      } catch (err) {
+        statusEl.style.color = "crimson";
+        statusEl.textContent = "Ошибка сети при получении факта";
+      }
+    }
+
+    async function addCustomFact() {
+      const catInput = document.getElementById("input-category");
+      const textInput = document.getElementById("input-text");
+      const statusEl = document.getElementById("status-msg");
+
+      const category = catInput.value.trim();
+      const text = textInput.value.trim();
+
+      if (!category || !text) {
+        statusEl.style.color = "#b36b00";
+        statusEl.textContent = "Заполните категорию и текст факта!";
+        return;
+      }
+
+      try {
+        const res = await fetch("/api/fact", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ category, text }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          statusEl.style.color = "crimson";
+          statusEl.textContent = data.detail || "Ошибка при добавлении факта";
+          return;
+        }
+        textInput.value = "";
+        statusEl.style.color = "green";
+        statusEl.textContent = "Факт успешно добавлен!";
+      } catch (err) {
+        statusEl.style.color = "crimson";
+        statusEl.textContent = "Ошибка сети при добавлении факта";
+      }
+    }
+
+    window.addEventListener("resize", loadStats);
+    loadStats();
+  </script>
+</body>
+</html>

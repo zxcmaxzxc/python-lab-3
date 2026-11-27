@@ -3,6 +3,7 @@ import sqlite3
 import random
 from .exceptions import DatabaseError, FactNotFoundError
 
+
 class FactDatabase:
     def __init__(self, db_name="facts.db"):
         self.db_name = db_name
@@ -69,13 +70,23 @@ class FactDatabase:
                 cursor.execute("INSERT INTO logs (action) VALUES (?)", (action,))
                 conn.commit()
         except sqlite3.Error:
-            pass # Логирование не должно ронять приложение
+            pass  # Логирование не должно ронять приложение
 
     def get_stats(self):
         try:
             with sqlite3.connect(self.db_name) as conn:
                 cursor = conn.cursor()
-                cursor.execute("SELECT category, COUNT(*) FROM logs GROUP BY category")
+                prefix = "Generated fact in "
+                cursor.execute(
+                    """
+                    SELECT SUBSTR(action, ?), COUNT(*)
+                    FROM logs
+                    WHERE action LIKE ?
+                    GROUP BY SUBSTR(action, ?)
+                    ORDER BY COUNT(*) DESC
+                    """,
+                    (len(prefix) + 1, f"{prefix}%", len(prefix) + 1),
+                )
                 return cursor.fetchall()
         except sqlite3.Error:
             return []
